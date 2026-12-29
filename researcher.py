@@ -10,16 +10,24 @@ import time
 from urllib.parse import urlsplit
 
 MODEL = "deepseek-flash"
+OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash"
+
+
+def active_model():
+    return OPENROUTER_MODEL if os.environ.get("OPENROUTER_API_KEY", "").strip() else MODEL
 
 
 def configure():
     """Use only the existing process credential; never persist its value."""
-    if not os.environ.get("DEEPSEEK_API_KEY", "").strip():
+    openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if openrouter_key:
+        provider = "openrouter"
+    elif os.environ.get("DEEPSEEK_API_KEY", "").strip():
+        provider = "deepseek"
+    else:
         raise RuntimeError("MISSING_CREDENTIAL")
-    # 本机 DNS 将公网解析到 198.18.0.1，用户已批准仅本项目开启。
-    os.environ["ALLOW_PRIVATE_URLS"] = "true"
     for role in ("FAST_LLM", "SMART_LLM", "STRATEGIC_LLM"):
-        os.environ[role] = f"deepseek:{MODEL}"
+        os.environ[role] = f"{provider}:{active_model()}"
     os.environ.update(
         RETRIEVER="duckduckgo", CONTEXT_FILTER="keyword", LANGUAGE="chinese",
         MAX_ITERATIONS="1", MAX_SEARCH_RESULTS_PER_QUERY="3",
@@ -29,8 +37,11 @@ def configure():
 
 
 def redact(text):
-    key = os.environ.get("DEEPSEEK_API_KEY")
-    return text.replace(key, "[REDACTED]") if key else text
+    for name in ("DEEPSEEK_API_KEY", "OPENROUTER_API_KEY"):
+        key = os.environ.get(name, "").strip()
+        if key:
+            text = text.replace(key, "[REDACTED]")
+    return text
 
 
 async def research(query: str, timeout: float = 300) -> tuple[str, list[str]]:
@@ -99,7 +110,7 @@ def main():
             finally:
                 signal.alarm(0)
             result = {"report": report, "source_urls": sources, "report_chars": len(report)}
-        result.update(model=MODEL, retriever="duckduckgo", elapsed_seconds=round(time.monotonic()-started, 3))
+        result.update(model=active_model(), retriever="duckduckgo", elapsed_seconds=round(time.monotonic()-started, 3))
         print(redact(json.dumps(result, ensure_ascii=False)))
         return 0
     except Exception as exc:
@@ -113,7 +124,7 @@ def main():
         else:
             code = "RESEARCH_ERROR"
         # Intentionally omit SDK error messages, headers and traceback locals.
-        print(json.dumps({"error": code, "exception_type": type(exc).__name__, "model": MODEL,
+        print(json.dumps({"error": code, "exception_type": type(exc).__name__, "model": active_model(),
                           "elapsed_seconds": round(time.monotonic()-started, 3)}), file=sys.stderr)
         return 3
 

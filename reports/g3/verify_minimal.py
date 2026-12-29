@@ -1,5 +1,6 @@
 """Small G3 offline helper; fixtures are not online research evidence."""
 import json
+import os
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -30,7 +31,9 @@ assert content.count('| 产品定位与功能 |') == 1
 assert '[来源](<https://example.com/product>)' in content
 # Exercise actual subprocess adapter with an offline CLI-shaped response.
 from subprocess import CompletedProcess
-with patch('comparison.subprocess.run', return_value=CompletedProcess([], 0, json.dumps({'report': report, 'source_urls': [url]}), '')) as runner, patch('comparison.fetch_text', return_value=quote):
+with patch.dict(os.environ, {'OPENROUTER_API_KEY': '', 'JINGLAN_OFFICIAL_SOURCES': '0'}), \
+        patch('comparison.subprocess.run', return_value=CompletedProcess([], 0, json.dumps({'report': report, 'source_urls': [url]}), '')) as runner, \
+        patch('comparison.fetch_text', return_value=quote):
     adapted = run_comparison('topic', ['A', 'B'])
     assert runner.call_count == 2
     assert len(adapted['suggestions']) == 3
@@ -40,16 +43,18 @@ app = AppTest.from_file(str(ROOT / 'app.py')).run()
 assert not app.exception
 app.text_input[0].set_value('topic')
 app.text_area[0].set_value('A,B')
-app.button[0].click().run()
+next(button for button in app.button if button.label == '开始调研').click().run()
 with patch('comparison.run_comparison', return_value=result):
-    app.button[1].click().run()
+    next(button for button in app.button if button.label == '确认并调用研究引擎').click().run()
 assert not app.exception
 assert app.session_state['comparison'] == result
 rendered = app.get('download_button')
 assert len(rendered) == 1
 assert rendered[0].proto.label == '下载 Markdown'
 assert any(content.strip() == m.value.strip() for m in app.markdown)
-app.text_input[0].set_value('changed').run()
+next(button for button in app.button if button.label == '新建调研').click().run()
+assert not app.exception
+assert 'comparison' not in app.session_state
 assert len(app.get('download_button')) == 0
 print('PASS: G3 evidence matching/missing/unknown/mismatch/fetch-failure, Markdown escaping, CLI adapter, page output/download control and stale-result clearing')
 print('OFFLINE ONLY: no real API calls; browser download click and real two-competitor evidence remain unverified')

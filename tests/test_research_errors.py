@@ -3,6 +3,7 @@ import asyncio
 import contextlib
 import io
 import json
+import os
 import sys
 import types
 import unittest
@@ -11,6 +12,23 @@ import researcher
 
 
 class ResearchErrorsTest(unittest.TestCase):
+    def test_configure_preserves_sdk_private_url_policy(self):
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "direct-test-token"}, clear=True):
+            researcher.configure()
+            self.assertNotIn("ALLOW_PRIVATE_URLS", os.environ)
+            os.environ["ALLOW_PRIVATE_URLS"] = "false"
+            researcher.configure()
+            self.assertEqual(os.environ["ALLOW_PRIVATE_URLS"], "false")
+
+    def test_openrouter_selects_deepseek_and_redacts_credentials(self):
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "router-test-token",
+                                     "DEEPSEEK_API_KEY": "direct-test-token"}, clear=True):
+            researcher.configure()
+            for role in ("FAST_LLM", "SMART_LLM", "STRATEGIC_LLM"):
+                self.assertEqual(os.environ[role], "openrouter:" + researcher.OPENROUTER_MODEL)
+            self.assertEqual(researcher.redact("router-test-token direct-test-token"),
+                             "[REDACTED] [REDACTED]")
+
     def test_sdk_errors_empty_results_and_timeout(self):
         cases = [('empty report', '', ['https://example.com'], None, 'EMPTY_REPORT'),
                  ('empty sources', 'report', [], None, 'EMPTY_SOURCES'),
